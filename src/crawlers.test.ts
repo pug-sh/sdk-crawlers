@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import type { CrawlersOptions, NodeRequest, NodeResponse } from './crawlers.js'
+import { checkProcedure, requiredMinors, sdkVersion } from './protocol.generated.js'
 
 const gptBot = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)'
 const chatGPTUser =
@@ -9,7 +10,12 @@ const browser =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
 const endpoint = 'https://api.pugs.dev/sdk.events.v1.EventsService/BatchCreate'
 
-let fetchMock: ReturnType<typeof vi.fn>
+// sdk.events.v1 as a server that serves this release's reports lists it.
+const served = { name: 'sdk.events.v1', minor: requiredMinors['sdk.events.v1'], status: 'PACKAGE_STATUS_SERVED' }
+
+// BatchCreate's mock, whose calls are the reports sent, and CheckCompatibility's.
+let fetchMock: Mock
+let checkMock: Mock
 let warn: ReturnType<typeof vi.spyOn>
 
 // A fresh module per test, since the collector warns once per process.
@@ -40,15 +46,29 @@ function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status })
 }
 
+// Whether p settles within a few turns of the event loop.
+async function settles(p: Promise<unknown>) {
+  let done = false
+  void p.then(() => {
+    done = true
+  })
+  for (let i = 0; i < 20 && !done; i++) await new Promise(resolve => setImmediate(resolve))
+  return done
+}
+
 beforeEach(() => {
   fetchMock = vi.fn(async () => reply({ accepted: 1 }))
-  vi.stubGlobal('fetch', fetchMock)
+  checkMock = vi.fn(async () => reply({ packages: [served] }))
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    (url.includes(checkProcedure) ? checkMock : fetchMock)(url, init),
+  )
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('track', () => {
@@ -340,6 +360,10 @@ describe('delivery', () => {
   })
 
   it('gives up after two 2-second timeouts', async () => {
+    const c = await collector()
+    // A first report gets CheckCompatibility's answer, so the timeouts below are the POST's alone.
+    await track(c, request('https://example.com/', gptBot))
+    vi.clearAllMocks()
     const timeout = vi
       .spyOn(AbortSignal, 'timeout')
       .mockImplementation(() => AbortSignal.abort(new DOMException('timed out', 'TimeoutError')))
@@ -347,7 +371,6 @@ describe('delivery', () => {
       init.signal?.throwIfAborted()
       return reply({ accepted: 1 })
     })
-    const c = await collector()
     await track(c, request('https://example.com/', gptBot))
     expect(timeout.mock.calls).toEqual([[2000], [2000]])
     expect(fetchMock).toHaveBeenCalledTimes(2)
@@ -362,6 +385,126 @@ describe('delivery', () => {
     const c = await collector()
     await track(c, request('https://example.com/', gptBot))
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('compatibility', () => {
+  const base = 'https://api.pugs.dev'
+  const toSdk = 'https://compat.pugs.dev/#sdk-crawlers'
+  const failed = (detail: string) =>
+    `@pug-sh/crawlers: CheckCompatibility failed at ${base}, so reports are skipped until it answers (${detail})`
+
+  it('asks CheckCompatibility once, before the first report', async () => {
+    const c = await collector()
+    await track(c, request('https://example.com/', gptBot))
+    await track(c, request('https://example.com/', gptBot))
+    expect(checkMock).toHaveBeenCalledTimes(1)
+    const get = `${base}${checkProcedure}?connect=v1&`
+    expect(String(checkMock.mock.calls[0]?.[0]).slice(0, get.length)).toBe(get)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(checkMock.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0] ?? 0)
+  })
+
+  it('skips reports while the server is behind, and warns once', async () => {
+    checkMock.mockImplementation(async () => reply({ packages: [{ ...served, minor: 0 }] }))
+    const c = await collector()
+    await track(c, request('https://example.com/', gptBot))
+    await track(c, request('https://example.com/', gptBot))
+    expect(fetchMock).not.toHaveBeenCalled()
+    const needs = `sdk-crawlers ${sdkVersion} needs minor ${requiredMinors['sdk.events.v1']} or later`
+    expect(warn.mock.calls).toEqual([
+      [`@pug-sh/crawlers: skipping reports: this server serves sdk.events.v1 minor 0, and ${needs}. ${toSdk}`],
+    ])
+  })
+
+  it('skips reports against a server without CheckCompatibility', async () => {
+    checkMock.mockImplementation(async () => new Response('404 page not found', { status: 404 }))
+    const c = await collector()
+    await track(c, request('https://example.com/', gptBot))
+    expect(fetchMock).not.toHaveBeenCalled()
+    const older = `this server doesn't answer CheckCompatibility, so it is older than sdk-crawlers ${sdkVersion} supports`
+    expect(warn.mock.calls).toEqual([[`@pug-sh/crawlers: skipping reports: ${older}. ${toSdk}`]])
+  })
+
+  it('skips reports while CheckCompatibility fails, and says so once', async () => {
+    checkMock.mockImplementation(async () => reply({ code: 'unavailable', message: 'upstream down' }, 503))
+    const c = await collector()
+    await track(c, request('https://example.com/', gptBot))
+    await track(c, request('https://example.com/', gptBot))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(checkMock).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls).toEqual([[failed('503: upstream down')]])
+  })
+
+  it('asks again after BatchCreate answers 404', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('404 page not found', { status: 404 }))
+    const c = await collector()
+    await track(c, request('https://example.com/', gptBot))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('pug refused a report (404'))
+    await track(c, request('https://example.com/', gptBot))
+    expect(checkMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(checkMock.mock.invocationCallOrder[1]).toBeLessThan(fetchMock.mock.invocationCallOrder[1] ?? 0)
+  })
+
+  it('hands an hourly refresh to the host with the report', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const c = await collector()
+    await track(c, request('https://example.com/', gptBot))
+    vi.setSystemTime(Date.now() + 61 * 60_000)
+    let answer: (res: Response) => void = () => {}
+    checkMock.mockReturnValueOnce(
+      new Promise<Response>(resolve => {
+        answer = resolve
+      }),
+    )
+    const pending: Promise<unknown>[] = []
+    c.track(request('https://example.com/', gptBot), undefined, { waitUntil: p => pending.push(p) })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(checkMock).toHaveBeenCalledTimes(2)
+    expect(pending).toHaveLength(1)
+    expect(await settles(Promise.all(pending))).toBe(false)
+    answer(reply({ packages: [served] }))
+    expect(await settles(Promise.all(pending))).toBe(true)
+  })
+
+  it.each([
+    [
+      'a GET that throws',
+      () => {
+        throw new TypeError('fetch is not a function')
+      },
+      'TypeError: fetch is not a function',
+    ],
+    [
+      'a body whose json() throws',
+      () => ({
+        ok: true,
+        status: 200,
+        json: () => {
+          throw new Error('boom')
+        },
+      }),
+      'an answer without a packages list',
+    ],
+  ])('never throws while CheckCompatibility misbehaves: %s', async (_, check, detail) => {
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      checkMock.mockImplementation(check)
+      const c = await collector()
+      const pending: Promise<unknown>[] = []
+      expect(() =>
+        c.track(request('https://example.com/', gptBot), undefined, { waitUntil: p => pending.push(p) }),
+      ).not.toThrow()
+      await Promise.all(pending)
+      await new Promise(resolve => setImmediate(resolve))
+      expect(unhandled).not.toHaveBeenCalled()
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(warn.mock.calls).toEqual([[failed(detail)]])
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
   })
 })
 

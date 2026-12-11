@@ -1,6 +1,8 @@
 import { maxPropertyLength, maxUserAgentBytes, procedure } from './events.generated.js'
+import { ready, settled, stale } from './gate.js'
 import type { BatchCreateRequestJson, BatchCreateResponseJson } from './gen/sdk/events/v1/events_pb.js'
 import { type Category, categories, matchAgent, truncate } from './match.js'
+import { reason, warnOnce } from './warn.js'
 
 const defaultEndpoint = 'https://api.pugs.dev'
 const timeoutMs = 2000
@@ -65,17 +67,6 @@ interface Report {
   userAgent: string
 }
 
-const warned = new Set<string>()
-
-function warnOnce(kind: string, message: string, detail?: unknown): void {
-  if (warned.has(kind)) return
-  warned.add(kind)
-  // A detail that can't be printed, or a console that throws, mustn't break the site.
-  try {
-    console.warn(`@pug-sh/crawlers: ${message}${detail === undefined ? '' : ` (${String(detail)})`}`)
-  } catch {}
-}
-
 /**
  * Reports requests from known crawlers to pug: one POST per request, without delaying the response.
  * People's requests never leave the site, and neither do query strings, cookies or other headers. It
@@ -96,7 +87,6 @@ function collector(options: CrawlersOptions): Crawlers {
   if (!usable) warnOnce('apiKey', 'apiKey must be a private key (prv_...), so nothing is reported')
   const base = String(options.endpoint || defaultEndpoint).replace(/\/+$/, '')
   if (!/^https?:\/\/[^/]/.test(base)) throw new TypeError(`endpoint must be an http(s) URL, not '${base}'`)
-  const endpoint = base + procedure
   const wanted = new Set<Category>(options.categories ?? categories)
   for (const category of wanted) {
     if (!categories.includes(category)) throw new TypeError(`unknown category '${category}'`)
@@ -150,7 +140,7 @@ function collector(options: CrawlersOptions): Crawlers {
         if (!report) return
         // Only Workers' requests have cf, and there CF-Connecting-IP can't be forged; Vercel sets x-real-ip.
         const platform = 'cf' in request ? request.headers.get('cf-connecting-ip') : request.headers.get('x-real-ip')
-        const sending = send(endpoint, apiKey, report, clientIP(request, platform), () => response?.status)
+        const sending = send(base, apiKey, report, clientIP(request, platform), () => response?.status)
         if (ctx) ctx.waitUntil(sending)
         else options.waitUntil?.(sending)
       } catch (err) {
@@ -171,7 +161,7 @@ function collector(options: CrawlersOptions): Crawlers {
             const ip = clientIP(req, req.ip ?? req.socket?.remoteAddress)
             const status = () => (res.writableFinished ? res.statusCode : undefined)
             const sending = new Promise<void>(resolve =>
-              res.once('close', () => resolve(send(endpoint, apiKey, report, ip, status))),
+              res.once('close', () => resolve(send(base, apiKey, report, ip, status))),
             ).catch(err => warnOnce('error', 'could not report a request', err))
             options.waitUntil?.(sending)
           }
@@ -184,16 +174,19 @@ function collector(options: CrawlersOptions): Crawlers {
   }
 }
 
-// One POST, with one retry on a network error, the timeout, a 409 or a 5xx. The retry resends the same
+// Checks the server's CheckCompatibility answer first (gate.ts), and skips the report if it says to. Then
+// one POST, with one retry on a network error, the timeout, a 409 or a 5xx. The retry resends the same
 // body, so pug stores the request once. It never rejects: nothing awaits it on Bun or Node.
 async function send(
-  endpoint: string,
+  base: string,
   apiKey: string,
   report: Report,
   ip: string | undefined,
   status: () => number | undefined,
 ): Promise<void> {
+  const endpoint = base + procedure
   try {
+    if (!(await ready(base))) return
     const statusCode = status()
     const body = JSON.stringify({
       events: [
@@ -232,6 +225,8 @@ async function send(
       }
       failure = `${res.status}: ${await reason(res)}`
       if (res.status < 500 && res.status !== 409) {
+        // The server may have changed since CheckCompatibility answered, so the next report asks again.
+        if (res.status === 404) stale(base)
         warnOnce('refused', 'pug refused a report', failure)
         return
       }
@@ -239,6 +234,9 @@ async function send(
     warnOnce('undelivered', `could not deliver reports to ${endpoint}`, failure)
   } catch (err) {
     warnOnce('error', 'could not report a request', err)
+  } finally {
+    // An ask still in flight, such as the hourly refresh, lives as long as the report the host keeps.
+    await settled(base)
   }
 }
 
@@ -250,14 +248,6 @@ function warnDropped(result: BatchCreateResponseJson | null): void {
     'pug dropped a report',
     result.invalidEvents?.[0]?.violations ?? Object.keys(result.droppedByReason ?? {}),
   )
-}
-
-async function reason(res: Response): Promise<string> {
-  try {
-    return (JSON.parse(await res.text()) as { message?: string }).message ?? res.statusText
-  } catch {
-    return res.statusText
-  }
 }
 
 function isIP(value: string): boolean {

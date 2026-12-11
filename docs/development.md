@@ -13,7 +13,7 @@ and must keep none: it runs inside customers' edge functions.
 ## Generated code
 
 The protos are vendored under `proto/` from the Buf Schema Registry commit the Makefile pins, and
-`make codegen` rebuilds three things from them; don't edit those.
+`make codegen` rebuilds four things from them; don't edit those.
 
 **The agent list**, `src/agents.generated.ts`, from:
 
@@ -30,17 +30,27 @@ The protos are vendored under `proto/` from the Buf Schema Registry commit the M
 descriptor set. A renamed rpc, or any change to those fields' rules but the limits' values, fails
 the generator: the package can't tell whether its reports still keep them.
 
-**The JSON types**, `src/gen`: protobuf-es declarations for `sdk/events/v1` and
-`common/v1/property_value.proto`. `src/crawlers.ts` checks the report it sends against them, and
-reads the response through them, unchecked. It imports them as types only, so they never reach
-`dist/`, and a field renamed upstream fails `tsc`. `tsconfig.json` keeps `skipLibCheck` off: with it
-on, a file `src/gen` imports but `buf.gen.yaml` doesn't generate would turn its types into `any`
-without an error. They type an `int64` as a string, its canonical JSON form, so `$status_code` goes
-as `"404"`.
+**The protocol constants**, `src/protocol.generated.ts` and `protocol.json`: the path
+`CheckCompatibility` answers at, this release's version from `package.json`, and the minor of each
+package `protocol.json` names, copied from pug's version table in
+`proto/public/protocol/v1/table.proto`. `protocol.json` names the packages by hand, and
+compat.pugs.dev reads it; `src/gate.ts` asks `CheckCompatibility` for exactly those minors before
+the first report. A package the table lacks, lists twice, marks removed or gives no minor fails the
+generator, and so does a `CheckCompatibility` that streams, takes or returns other types, or is no
+longer marked free of side effects, which its GET needs.
+
+**The JSON types**, `src/gen`: protobuf-es declarations for `sdk/events/v1`,
+`common/v1/property_value.proto` and `public/protocol/v1/protocol.proto`. `src/crawlers.ts` checks
+the report it sends against them, and reads the response through them, unchecked. `src/gate.ts`
+checks its `CheckCompatibility` request against them, and checks the answer's shape before it reads
+the answer through them. Both import them as types only, so they never reach `dist/`, and a field
+renamed upstream fails `tsc`. `tsconfig.json` keeps `skipLibCheck` off: with it on, a file `src/gen`
+imports but `buf.gen.yaml` doesn't generate would turn its types into `any` without an error. They
+type an `int64` as a string, its canonical JSON form, so `$status_code` goes as `"404"`.
 
 | Command                | What it does                                                           |
 | ---------------------- | ---------------------------------------------------------------------- |
-| `make codegen`         | Regenerate all three. Pass `BUF=` for a buf that isn't on `PATH`.      |
+| `make codegen`         | Regenerate all four. Pass `BUF=` for a buf that isn't on `PATH`.       |
 | `make sync-protos`     | Re-vendor `proto/` from `PROTO_COMMIT`. Needs BSR network.             |
 | `make proto-latest`    | Print the newest commit of `buf.build/pugsh/pug` on main.              |
 | `make check-proto-pin` | Fail if `proto/` differs from `PROTO_COMMIT`. The release gate.        |
@@ -63,12 +73,14 @@ every table row.
 
 ## Releasing
 
-Bump `version` in `package.json`, commit as `Release vX.Y.Z`, then tag `vX.Y.Z` and push the commit
-and the tag. The tag runs `.github/workflows/release.yml`: it checks that the tag names
-`package.json`'s version, runs `make check-proto-pin ci`, packs, and publishes that tarball to npm
-through trusted publishing, with provenance.
+Bump `version` in `package.json`, run `make codegen`, which writes it into
+`src/protocol.generated.ts`, and commit both as `Release vX.Y.Z`; `make ci` fails while the two
+disagree. Then tag `vX.Y.Z` and push the commit and the tag. The tag runs
+`.github/workflows/release.yml`: it checks that the tag names `package.json`'s version, runs
+`make check-proto-pin ci`, packs, and publishes that tarball to npm through trusted publishing, with
+provenance.
 
-One-time setup: npmjs.com → `@pug-sh/crawlers` → Settings → **Trusted publishing** → GitHub Actions,
-organization `pug-sh`, repository `sdk-crawlers`, workflow `release.yml`, with `npm publish`
-allowed: a new configuration allows only `npm stage publish` by default, which rejects the
-workflow's `npm publish`. It must make its first publish within 2 days of being added.
+One-time setup: on npmjs.com, open `@pug-sh/crawlers`, then Settings, **Trusted publishing**, GitHub
+Actions, organization `pug-sh`, repository `sdk-crawlers`, workflow `release.yml`, with
+`npm publish` allowed: a new configuration allows only `npm stage publish` by default, which rejects
+the workflow's `npm publish`. It must make its first publish within 2 days of being added.
