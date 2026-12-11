@@ -19,19 +19,31 @@
 BUF          ?= buf
 PROTO_MODULE := buf.build/pugsh/pug
 PROTO_COMMIT := 4b577f9e36044955bed2bb8cf15ec0c3
-PROTO_PATHS  := --path common/crawlers/v1 --path sdk/events/v1
+# While PROTO_COMMIT predates public/protocol/v1, sync-protos and check-proto-pin take the package
+# from PROTOCOL_COMMIT. After that PROTOCOL_COMMIT goes unused, and the repin deletes it.
+PROTOCOL_COMMIT := 469145e8b75c4c4eab9c3632a609848c
+
+# A --path that matches nothing at the pinned commit is skipped without an error, which is why both
+# targets check for public/protocol/v1 after the export. The fallback takes only that package's own
+# files (--exclude-imports), so buf/validate stays at PROTO_COMMIT's version.
+PROTO_PATHS    := --path common/crawlers/v1 --path public/protocol/v1 --path sdk/events/v1
+PROTOCOL_PATHS := --exclude-imports --path public/protocol/v1
 
 sync-protos:
 	@command -v $(BUF) >/dev/null || { echo "buf CLI required: https://buf.build/docs/installation"; exit 1; }
 	@test -n "$(PROTO_COMMIT)" || { echo "PROTO_COMMIT is not set"; exit 1; }
 	rm -rf proto
 	$(BUF) export $(PROTO_MODULE):$(PROTO_COMMIT) --output proto $(PROTO_PATHS)
+	test -d proto/public/protocol/v1 || \
+	  $(BUF) export $(PROTO_MODULE):$(PROTOCOL_COMMIT) --output proto $(PROTOCOL_PATHS)
 
 check-proto-pin:
 	@command -v $(BUF) >/dev/null || { echo "buf CLI required: https://buf.build/docs/installation"; exit 1; }
 	@test -n "$(PROTO_COMMIT)" || { echo "PROTO_COMMIT is not set: pin the BSR commit before a release"; exit 1; }
 	@rm -rf .proto-pin-check
 	@$(BUF) export $(PROTO_MODULE):$(PROTO_COMMIT) --output .proto-pin-check $(PROTO_PATHS)
+	@test -d .proto-pin-check/public/protocol/v1 || \
+	  $(BUF) export $(PROTO_MODULE):$(PROTOCOL_COMMIT) --output .proto-pin-check $(PROTOCOL_PATHS)
 	@diff -r proto .proto-pin-check \
 	  && { rm -rf .proto-pin-check; echo "proto/ matches $(PROTO_MODULE):$(PROTO_COMMIT)."; } \
 	  || { rm -rf .proto-pin-check; echo "proto/ diverges from $(PROTO_COMMIT): bump PROTO_COMMIT, then 'make sync-protos codegen'."; exit 1; }
