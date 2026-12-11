@@ -51,17 +51,15 @@ type an `int64` as a string, its canonical JSON form, so `$status_code` goes as 
 | Command                | What it does                                                           |
 | ---------------------- | ---------------------------------------------------------------------- |
 | `make codegen`         | Regenerate all four. Pass `BUF=` for a buf that isn't on `PATH`.       |
-| `make sync-protos`     | Re-vendor `proto/` from the pins. Needs BSR network.                   |
+| `make sync-protos`     | Re-vendor `proto/` from `PROTO_COMMIT`. Needs BSR network.             |
 | `make proto-latest`    | Print the newest commit of `buf.build/pugsh/pug` on main.              |
-| `make check-proto-pin` | Fail if `proto/` differs from what the pins export. The release gate.  |
+| `make check-proto-pin` | Fail if `proto/` differs from `PROTO_COMMIT`. The release gate.        |
 | `make ci`              | Regenerate, fail on drift, then lint, typecheck, knip, test and build. |
 
 To take a proto change: bump `PROTO_COMMIT` in the `Makefile`, run `make sync-protos codegen`, and
-commit `proto/` with the generated files. While `PROTO_COMMIT` predates `public/protocol/v1`, both
-`make sync-protos` and `make check-proto-pin` take that package alone from `PROTOCOL_COMMIT`, the
-first commit that has it; a bump that reaches it leaves `PROTOCOL_COMMIT` unused, to be deleted.
-Codegen doesn't cover what `IncomingEvent`'s rules ask of a `crawler_request`, its `kind`, `client`
-and `$url`, which `src/crawlers.ts` writes by hand, so check them in the `proto/` diff.
+commit `proto/` with the generated files. Codegen doesn't cover what `IncomingEvent`'s rules ask of
+a `crawler_request`, its `kind`, `client` and `$url`, which `src/crawlers.ts` writes by hand, so
+check them in the `proto/` diff.
 
 ## Matching
 
