@@ -1,6 +1,7 @@
 import { maxPropertyLength, maxUserAgentBytes, procedure } from './events.generated.js'
 import type { BatchCreateRequestJson, BatchCreateResponseJson } from './gen/sdk/events/v1/events_pb.js'
 import { type Category, categories, matchAgent, truncate } from './match.js'
+import { reason, warnOnce } from './warn.js'
 
 const defaultEndpoint = 'https://api.pugs.dev'
 const timeoutMs = 2000
@@ -63,17 +64,6 @@ interface Report {
   occurTime: string
   url: string
   userAgent: string
-}
-
-const warned = new Set<string>()
-
-function warnOnce(kind: string, message: string, detail?: unknown): void {
-  if (warned.has(kind)) return
-  warned.add(kind)
-  // A detail that can't be printed, or a console that throws, mustn't break the site.
-  try {
-    console.warn(`@pug-sh/crawlers: ${message}${detail === undefined ? '' : ` (${String(detail)})`}`)
-  } catch {}
 }
 
 /**
@@ -250,14 +240,6 @@ function warnDropped(result: BatchCreateResponseJson | null): void {
     'pug dropped a report',
     result.invalidEvents?.[0]?.violations ?? Object.keys(result.droppedByReason ?? {}),
   )
-}
-
-async function reason(res: Response): Promise<string> {
-  try {
-    return (JSON.parse(await res.text()) as { message?: string }).message ?? res.statusText
-  } catch {
-    return res.statusText
-  }
 }
 
 function isIP(value: string): boolean {
