@@ -173,9 +173,22 @@ fonts and Next.js' `/_next/` files.
 ## Delivery
 
 One POST per crawler request, without delaying the response, with a 2-second
-timeout and one retry on a network error, a 409 or a server error. It never
-throws, so it can't break your site. It logs each kind of failure once per
-process, including reports Pug drops, with the reason.
+timeout and one retry on a network error, a 409 or a server error. Before its
+first report in each process or isolate, the package asks Pug which protocol
+versions it serves. That is one GET, shared by the reports that arrive while it
+runs and repeated hourly: once an hour a report also carries the background
+refresh, and the promise your platform keeps alive for that report waits for the
+GET too. It never throws, so it can't break your site. It logs each kind of
+failure once per process, including reports Pug drops, with the reason.
+
+## Server compatibility
+
+Against a server that doesn't serve what this release needs, reports are
+skipped, with one warning that names the fix and links to
+[compat.pugs.dev](https://compat.pugs.dev/#sdk-crawlers). Upgrade a self-hosted
+Pug before this package. If a proxy routes only some paths to it, route
+`/public.protocol.v1.ProtocolService/` like the other API paths, since a 404
+there reads as a server too old for this release.
 
 ## The client's address
 
@@ -202,5 +215,5 @@ so `seo` is the first category to leave out.
 
 ## License
 
-MIT. The bundled crawler-user-agents entries are MIT too, © 2017 Martin
+MIT. The bundled crawler-user-agents entries are MIT too, (c) 2017 Martin
 Monperrus.
