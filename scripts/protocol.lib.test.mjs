@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readTable, renderGenerated, renderProtocolJson, resolveProtocol } from './protocol.lib.mjs'
+import { readCheckProcedure, readTable, renderGenerated, renderProtocolJson, resolveProtocol } from './protocol.lib.mjs'
 
 const served = (name, minor) => ({ name, minor, status: 'PACKAGE_STATUS_SERVED' })
 
@@ -12,15 +12,48 @@ const table = [
 ]
 const protocol = { format: 1, requires: { 'sdk.events.v1': 0 }, optional: {} }
 
+const procedure = '/public.protocol.v1.ProtocolService/CheckCompatibility'
 const generate = (entries, json, version = '0.1.4') => {
   const resolved = resolveProtocol(entries, json)
-  return { json: renderProtocolJson(resolved), source: renderGenerated({ version, requires: resolved.requires }) }
+  return {
+    json: renderProtocolJson(resolved),
+    source: renderGenerated({ procedure, version, requires: resolved.requires }),
+  }
 }
+
+// protocol.proto's entry in the descriptor set, as buf's JSON renders it.
+const check = (method = {}) => ({
+  file: [
+    { name: 'buf/validate/validate.proto', package: 'buf.validate', options: { goPackage: 'x' } },
+    {
+      name: 'public/protocol/v1/protocol.proto',
+      package: 'public.protocol.v1',
+      service: [
+        {
+          name: 'ProtocolService',
+          method: [
+            {
+              name: 'CheckCompatibility',
+              inputType: '.public.protocol.v1.CheckCompatibilityRequest',
+              outputType: '.public.protocol.v1.CheckCompatibilityResponse',
+              options: { idempotencyLevel: 'NO_SIDE_EFFECTS' },
+              ...method,
+            },
+          ],
+        },
+      ],
+      edition: 'EDITION_2024',
+    },
+  ],
+})
 
 describe('the protocol generator', () => {
   it('fills each minor from the table', () => {
     const first = generate(table, protocol)
     expect(first.json).toBe('{\n  "format": 1,\n  "requires": {\n    "sdk.events.v1": 3\n  },\n  "optional": {}\n}\n')
+    expect(first.source).toContain(
+      '\nexport const checkProcedure = "/public.protocol.v1.ProtocolService/CheckCompatibility"\n',
+    )
     expect(first.source).toContain('\nexport const sdkVersion = "0.1.4"\n')
     expect(first.source).toContain('\nexport const requiredMinors = { "sdk.events.v1": 3 } as const\n')
     expect(generate(table, JSON.parse(first.json))).toEqual(first)
@@ -94,5 +127,38 @@ describe('the protocol generator', () => {
       ],
     }
     expect(readTable(set)).toEqual(table)
+  })
+
+  it('reads the CheckCompatibility procedure', () => {
+    expect(readCheckProcedure(check())).toBe('/public.protocol.v1.ProtocolService/CheckCompatibility')
+  })
+
+  const withoutService = set => ({ file: set.file.map(file => ({ ...file, service: undefined })) })
+  const renamed = set => ({
+    file: set.file.map(file => ({
+      ...file,
+      service: file.service?.map(service => ({ ...service, method: [{ ...service.method[0], name: 'Ping' }] })),
+    })),
+  })
+  it.each([
+    ['a descriptor set without protocol.proto', { file: [] }, /no public\/protocol\/v1\/protocol\.proto/],
+    ['a protocol.proto without ProtocolService', withoutService(check()), /no ProtocolService/],
+    ['a ProtocolService without CheckCompatibility', renamed(check()), /no CheckCompatibility/],
+    ['a client-streaming method', check({ clientStreaming: true }), /CheckCompatibility is no longer unary/],
+    ['a server-streaming method', check({ serverStreaming: true }), /CheckCompatibility is no longer unary/],
+    [
+      'another input type',
+      check({ inputType: '.public.protocol.v1.PingRequest' }),
+      /no longer takes CheckCompatibilityRequest/,
+    ],
+    [
+      'another output type',
+      check({ outputType: '.public.protocol.v1.PingResponse' }),
+      /no longer takes CheckCompatibilityRequest and returns CheckCompatibilityResponse/,
+    ],
+    ['no idempotency level', check({ options: {} }), /NO_SIDE_EFFECTS, which a GET needs/],
+    ['an IDEMPOTENT method', check({ options: { idempotencyLevel: 'IDEMPOTENT' } }), /NO_SIDE_EFFECTS/],
+  ])('refuses %s', (_, set, error) => {
+    expect(() => readCheckProcedure(set)).toThrow(error)
   })
 })

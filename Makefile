@@ -6,11 +6,13 @@
 #     server classifies;
 #   - src/events.generated.ts, the BatchCreate procedure and the limits on the fields a report fills
 #     from a site's request (proto/sdk/events/v1, proto/common/v1);
-#   - src/protocol.generated.ts and protocol.json: this release's version, from package.json, and
-#     the minor of each package protocol.json names, copied from pug's version table
-#     (proto/public/protocol/v1), which a report asks CheckCompatibility for;
-#   - src/gen, the protobuf-es JSON types the report is checked against. They're declarations only,
-#     imported as types, so the package still ships no protobuf runtime.
+#   - src/protocol.generated.ts and protocol.json: the path CheckCompatibility answers at, this
+#     release's version, from package.json, and the minor of each package protocol.json names,
+#     copied from pug's version table (proto/public/protocol/v1), which a report asks
+#     CheckCompatibility for;
+#   - src/gen, the protobuf-es JSON types the report and the CheckCompatibility call are checked
+#     against. They're declarations only, imported as types, so the package still ships no protobuf
+#     runtime.
 # Builds and CI never touch the BSR, only the release gate does: proto/ and the generated files are
 # committed.
 

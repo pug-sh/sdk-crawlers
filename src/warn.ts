@@ -10,9 +10,18 @@ export function warnOnce(kind: string, message: string, detail?: unknown): void 
 }
 
 export async function reason(res: Response): Promise<string> {
+  return (await connectError(res)).message
+}
+
+/** A non-2xx answer's Connect error code, if its body has one, and its message or else its status text. */
+export async function connectError(res: Response): Promise<{ code: string | undefined; message: string }> {
   try {
-    return (JSON.parse(await res.text()) as { message?: string }).message ?? res.statusText
+    const { code, message } = JSON.parse(await res.text()) as { code?: unknown; message?: unknown }
+    return {
+      code: typeof code === 'string' ? code : undefined,
+      message: typeof message === 'string' ? message : res.statusText,
+    }
   } catch {
-    return res.statusText
+    return { code: undefined, message: res.statusText }
   }
 }
