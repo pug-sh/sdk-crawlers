@@ -1,4 +1,4 @@
-# @pug-sh/crawlers developer tasks. `make codegen` builds three things from proto/, pug's protos,
+# @pug-sh/crawlers developer tasks. `make codegen` builds four things from proto/, pug's protos,
 # vendored from a pinned BSR commit the way sdk-node vendors its protos:
 #   - src/agents.generated.ts, the agent list: the crawler table (proto/common/crawlers/v1), and the
 #     search-engine and seo entries of crawler-user-agents, at the exact version pinned in
@@ -6,6 +6,9 @@
 #     server classifies;
 #   - src/events.generated.ts, the BatchCreate procedure and the limits on the fields a report fills
 #     from a site's request (proto/sdk/events/v1, proto/common/v1);
+#   - src/protocol.generated.ts and protocol.json: this release's version, from package.json, and
+#     the minor of each package protocol.json names, copied from pug's version table
+#     (proto/public/protocol/v1), which a report asks CheckCompatibility for;
 #   - src/gen, the protobuf-es JSON types the report is checked against. They're declarations only,
 #     imported as types, so the package still ships no protobuf runtime.
 # Builds and CI never touch the BSR, only the release gate does: proto/ and the generated files are
@@ -56,14 +59,15 @@ codegen:
 	$(BUF) build proto --as-file-descriptor-set -o .codegen-tmp/protos.json
 	node scripts/gen-agents.mjs
 	node scripts/gen-events.mjs
+	node scripts/gen-protocol.mjs
 	rm -rf .codegen-tmp
 	$(BUF) generate
 
 # `git diff` skips untracked files, so a newly generated file nobody committed is caught separately.
 check-codegen: codegen
-	@git diff --exit-code -- src/agents.generated.ts src/events.generated.ts src/gen \
-	  && test -z "$$(git ls-files --others --exclude-standard -- src/events.generated.ts src/gen)" \
-	  || { git ls-files --others --exclude-standard -- src/events.generated.ts src/gen; echo "codegen drift: run 'make codegen' and commit"; exit 1; }
+	@git diff --exit-code -- src/agents.generated.ts src/events.generated.ts src/protocol.generated.ts protocol.json src/gen \
+	  && test -z "$$(git ls-files --others --exclude-standard -- src/events.generated.ts src/protocol.generated.ts protocol.json src/gen)" \
+	  || { git ls-files --others --exclude-standard -- src/events.generated.ts src/protocol.generated.ts protocol.json src/gen; echo "codegen drift: run 'make codegen' and commit"; exit 1; }
 
 proto-latest:
 	@$(BUF) registry module commit resolve $(PROTO_MODULE):main
