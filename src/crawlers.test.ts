@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CrawlersOptions, NodeRequest, NodeResponse } from './crawlers.js'
+import { SDK_VERSION } from './version.js'
 
 const gptBot = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)'
 const chatGPTUser =
@@ -8,6 +10,7 @@ const chatGPTUser =
 const browser =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'
 const endpoint = 'https://api.pugs.dev/sdk.events.v1.EventsService/BatchCreate'
+const sdk = { $lib: { stringValue: 'sdk-crawlers' }, $sdkVersion: { stringValue: SDK_VERSION } }
 
 let fetchMock: ReturnType<typeof vi.fn>
 let warn: ReturnType<typeof vi.spyOn>
@@ -71,8 +74,17 @@ describe('track', () => {
       occurTime: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
       kind: 'crawler_request',
       client: { userAgent: gptBot, ip: '20.171.207.5' },
-      autoProperties: { $url: { stringValue: 'https://example.com/pricing' }, $status_code: { intValue: '404' } },
+      autoProperties: {
+        $url: { stringValue: 'https://example.com/pricing' },
+        $status_code: { intValue: '404' },
+        ...sdk,
+      },
     })
+  })
+
+  it('names the release package.json publishes', () => {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    expect(SDK_VERSION).toBe(version)
   })
 
   it('reads CF-Connecting-IP only on Workers, x-real-ip elsewhere, and getIP over both', async () => {
@@ -398,7 +410,11 @@ describe('express', () => {
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(sent().event).toMatchObject({
       client: { ip: '::ffff:20.171.207.5' },
-      autoProperties: { $url: { stringValue: 'https://example.com/blog/post' }, $status_code: { intValue: '301' } },
+      autoProperties: {
+        $url: { stringValue: 'https://example.com/blog/post' },
+        $status_code: { intValue: '301' },
+        ...sdk,
+      },
     })
   })
 
@@ -408,7 +424,7 @@ describe('express', () => {
     c.express()(nodeRequest(), res)
     res.emit('close')
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    expect(sent().event.autoProperties).toEqual({ $url: { stringValue: 'http://example.com/pricing' } })
+    expect(sent().event.autoProperties).toEqual({ $url: { stringValue: 'http://example.com/pricing' }, ...sdk })
   })
 
   it.each([

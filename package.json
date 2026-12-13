@@ -32,6 +32,7 @@
     "access": "public"
   },
   "scripts": {
+    "prebuild": "echo \"export const SDK_VERSION = '$(bun --print \"require('./package.json').version\")'\" > src/version.ts",
     "build": "tsc -p tsconfig.build.json",
     "prepublishOnly": "npm run build",
     "lint": "biome check --write .",
