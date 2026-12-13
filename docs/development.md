@@ -63,8 +63,9 @@ every table row.
 
 ## Releasing
 
-Bump `version` in `package.json`, commit as `Release vX.Y.Z`, then tag `vX.Y.Z` and push the commit
-and the tag. The tag runs `.github/workflows/release.yml`: it checks that the tag names
+Bump `version` in `package.json` and run `bun run build`, whose `prebuild` stamps it into
+`src/version.ts`, the `$sdkVersion` every report sends. Commit both as `Release vX.Y.Z`, then tag
+`vX.Y.Z` and push the commit and the tag. The tag runs `.github/workflows/release.yml`: it checks that the tag names
 `package.json`'s version, runs `make check-proto-pin ci`, packs, and publishes that tarball to npm
 through trusted publishing, with provenance.
 

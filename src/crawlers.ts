@@ -1,6 +1,7 @@
 import { maxPropertyLength, maxUserAgentBytes, procedure } from './events.generated.js'
 import type { BatchCreateRequestJson, BatchCreateResponseJson } from './gen/sdk/events/v1/events_pb.js'
 import { type Category, categories, matchAgent, truncate } from './match.js'
+import { SDK_VERSION } from './version.js'
 
 const defaultEndpoint = 'https://api.pugs.dev'
 const timeoutMs = 2000
@@ -205,6 +206,8 @@ async function send(
           autoProperties: {
             $url: { stringValue: report.url },
             ...(statusCode ? { $status_code: { intValue: String(statusCode) } } : {}),
+            $lib: { stringValue: 'sdk-crawlers' },
+            $sdkVersion: { stringValue: SDK_VERSION },
           },
         },
       ],

@@ -165,6 +165,8 @@ never leave your server. For each one it sends:
 | `client.userAgent` | The User-Agent header                                        |
 | `client.ip`        | The client's address, for the IP check. Pug never stores it. |
 | `$status_code`     | The response's status, when the adapter sees it              |
+| `$lib`             | `sdk-crawlers`                                               |
+| `$sdkVersion`      | This package's version                                       |
 
 It never sends query strings, cookies, other headers, bodies, requests other
 than GET and HEAD, or (unless `includeAssets` is on) scripts, styles, images,
