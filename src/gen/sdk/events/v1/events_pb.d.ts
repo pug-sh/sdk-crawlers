@@ -286,7 +286,8 @@ export declare type Event = Message<"sdk.events.v1.Event"> & {
    * (event.identity_required_unless_cookieless); never client-settable to a
    * 'cookieless-' or 'crawler-'-prefixed value
    * (incoming_event.distinct_id_reserved_prefix and
-   * incoming_event.distinct_id_reserved_crawler_prefix).
+   * incoming_event.distinct_id_reserved_crawler_prefix), nor to one over 255
+   * characters (incoming_event.distinct_id_max_len).
    *
    * @generated from field: string distinct_id = 4;
    */
@@ -294,6 +295,7 @@ export declare type Event = Message<"sdk.events.v1.Event"> & {
 
   /**
    * Same character set as common.v1.EventFilter.kind (filters.proto); + requires non-empty at ingest.
+   * At most 255 characters from a client (incoming_event.kind_max_len).
    *
    * @generated from field: string kind = 5;
    */
@@ -356,7 +358,8 @@ export declare type EventJson = {
    * (event.identity_required_unless_cookieless); never client-settable to a
    * 'cookieless-' or 'crawler-'-prefixed value
    * (incoming_event.distinct_id_reserved_prefix and
-   * incoming_event.distinct_id_reserved_crawler_prefix).
+   * incoming_event.distinct_id_reserved_crawler_prefix), nor to one over 255
+   * characters (incoming_event.distinct_id_max_len).
    *
    * @generated from field: string distinct_id = 4;
    */
@@ -364,6 +367,7 @@ export declare type EventJson = {
 
   /**
    * Same character set as common.v1.EventFilter.kind (filters.proto); + requires non-empty at ingest.
+   * At most 255 characters from a client (incoming_event.kind_max_len).
    *
    * @generated from field: string kind = 5;
    */
