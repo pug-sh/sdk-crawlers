@@ -146,8 +146,7 @@ export declare type InvalidEvent = Message<"sdk.events.v1.InvalidEvent"> & {
   index: number;
 
   /**
-   * The rules it broke, e.g. "event.kind: does not match regex pattern `^[a-zA-Z0-9_.-]+$`".
-   * At most 10, then one more entry that counts the rest, e.g. "and 3 more".
+   * The first rule it broke, e.g. "event.kind: does not match regex pattern `^[a-zA-Z0-9_.-]+$`".
    *
    * @generated from field: repeated string violations = 2;
    */
@@ -166,8 +165,7 @@ export declare type InvalidEventJson = {
   index?: number;
 
   /**
-   * The rules it broke, e.g. "event.kind: does not match regex pattern `^[a-zA-Z0-9_.-]+$`".
-   * At most 10, then one more entry that counts the rest, e.g. "and 3 more".
+   * The first rule it broke, e.g. "event.kind: does not match regex pattern `^[a-zA-Z0-9_.-]+$`".
    *
    * @generated from field: repeated string violations = 2;
    */
