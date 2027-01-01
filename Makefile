@@ -18,7 +18,7 @@
 
 BUF          ?= buf
 PROTO_MODULE := buf.build/pugsh/pug
-PROTO_COMMIT := 76c8dfc6667f4d4197e9d083640394d4
+PROTO_COMMIT := e4c45004ffdd44b6b460d599095b743a
 PROTO_PATHS  := --path common/crawlers/v1 --path sdk/events/v1
 
 sync-protos:
